@@ -1,0 +1,1390 @@
+import { useEffect, useMemo, useState } from "react";
+import EmailLogin from "./EmailLogin";
+import { isSupabaseConfigured, supabase } from "./supabase";
+import {
+  Search,
+  ChevronDown,
+  ChevronUp,
+  GraduationCap,
+  MessageSquare,
+  Star,
+} from "lucide-react";
+
+// ==========================================
+// DEMO PROFESSOR DATA
+// ==========================================
+
+// Faculty records load from public/Faculty.json. No fictional reviews are assigned.
+const FACULTY_FILE = "faculty.json";
+
+// ==========================================
+// DISCIPLINES
+// ==========================================
+
+const disciplines = [
+  ["BA", "Business Administration"],
+  ["ACTG", "Accounting"],
+  ["BI", "Biology"],
+  ["CH", "Chemistry"],
+  ["CS", "Computer Science"],
+  ["DSCI", "Data Science"],
+  ["EC", "Economics"],
+  ["ENG", "English"],
+  ["FIN", "Finance"],
+  ["HIST", "History"],
+  ["MATH", "Mathematics"],
+  ["MGMT", "Management"],
+  ["MKTG", "Marketing"],
+  ["OBA", "Operations and Business Analytics"],
+  ["PHYS", "Physics"],
+  ["PSY", "Psychology"],
+];
+
+// ==========================================
+// CLASSROOM ATTRIBUTES
+// ==========================================
+
+const attributeGroups = {
+  Positive: [
+    "Clear explanations",
+    "Helpful feedback",
+    "Engaging lectures",
+    "Accessible outside class",
+    "Well organized",
+    "Fair grading",
+    "Encourages participation",
+    "Provides useful examples",
+  ],
+  Moderate: [
+    "Lecture focused",
+    "Discussion based",
+    "Group projects",
+    "Participation matters",
+    "Reading heavy",
+    "Fast paced",
+    "Independent work",
+    "Frequent assignments",
+  ],
+  Negative: [
+    "Tough grading",
+    "Heavy workload",
+    "Test focused",
+    "Limited feedback",
+    "Strict deadlines",
+    "Hard to reach",
+    "Unclear expectations",
+    "Moves through material quickly",
+  ],
+};
+
+// ==========================================
+// RATING CALCULATIONS
+// ==========================================
+
+function average(reviews, field) {
+  const values = reviews
+    .map((review) => Number(review[field]))
+    .filter(
+      (value) =>
+        Number.isFinite(value) &&
+        value >= 1 &&
+        value <= 5
+    );
+
+  if (!values.length) return "N/A";
+
+  const total = values.reduce(
+    (sum, value) => sum + value,
+    0
+  );
+
+  return (total / values.length).toFixed(1);
+}
+
+function professorStats(professor, newReviews) {
+  const all = [
+    ...(professor.reviews || []),
+    ...(newReviews[professor.id] || []),
+  ];
+
+  const counts = {};
+
+  all.forEach((review) => {
+    (review.attributes || []).forEach((attribute) => {
+      counts[attribute] = (counts[attribute] || 0) + 1;
+    });
+  });
+
+  const topAttributes = Object.entries(counts)
+    .sort(
+      (a, b) =>
+        b[1] - a[1] ||
+        a[0].localeCompare(b[0])
+    )
+    .slice(0, 3)
+    .map(([attribute]) => attribute);
+
+  return {
+    all,
+    quality: average(all, "quality"),
+    difficulty: average(all, "difficulty"),
+    topAttributes,
+  };
+}
+
+// ==========================================
+// RATING BUTTONS
+// ==========================================
+
+function RatingButtons({
+  name,
+  label,
+  defaultValue = 5,
+}) {
+  const [value, setValue] = useState(defaultValue);
+
+  return (
+    <fieldset>
+      <legend className="mb-2 font-bold text-[#154733]">
+        {label}: {value}/5
+      </legend>
+
+      <div className="grid grid-cols-5 gap-2">
+        {[1, 2, 3, 4, 5].map((number) => (
+          <label
+            key={number}
+            className={`cursor-pointer rounded-lg border p-3 text-center ${
+              value === number
+                ? "bg-[#154733] text-white"
+                : "bg-white"
+            }`}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={number}
+              checked={value === number}
+              onChange={() => setValue(number)}
+              className="sr-only"
+            />
+
+            {number}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+// ==========================================
+// BROWSE CLASSES
+// LOADS COURSES FROM courses.json
+// ==========================================
+
+function BrowseClasses({ courses, professors, reviews, loading, error }) {
+  const [discipline, setDiscipline] = useState("all");
+  const [search, setSearch] = useState("");
+  const [level, setLevel] = useState("all");
+  const [expanded, setExpanded] = useState(null);
+
+  const filtered = useMemo(() => {
+    return courses.filter((course) => {
+      const matchesDiscipline =
+        discipline === "all" ||
+        course.discipline === discipline;
+
+      const searchText =
+        `${course.code} ${course.title}`.toLowerCase();
+
+      const matchesSearch = searchText.includes(
+        search.trim().toLowerCase()
+      );
+
+      const courseLevel = Math.floor(
+        parseInt(course.number, 10) / 100
+      );
+
+      const matchesLevel =
+        level === "all" ||
+        courseLevel === Number(level);
+
+      return (
+        matchesDiscipline &&
+        matchesSearch &&
+        matchesLevel
+      );
+    });
+  }, [courses, discipline, search, level]);
+
+  return (
+    <main className="mx-auto max-w-5xl px-4 py-10">
+      <div className="mb-8">
+        <div className="flex items-center gap-2 text-[#5F8E3E]">
+          <GraduationCap size={20} />
+          <span className="font-bold">
+            COURSE CATALOG
+          </span>
+        </div>
+
+        <h1 className="mt-3 text-4xl font-black text-[#154733]">
+          Browse Classes
+        </h1>
+
+        <p className="mt-2 text-slate-600">
+          Find University of Oregon courses by
+          discipline, course number, or level.
+        </p>
+      </div>
+
+      <div className="grid gap-4 rounded-2xl border bg-white p-6 md:grid-cols-3">
+        <label className="font-bold">
+          Discipline
+
+          <select
+            value={discipline}
+            onChange={(e) =>
+              setDiscipline(e.target.value)
+            }
+            className="mt-2 w-full rounded-lg border p-3"
+          >
+            <option value="all">
+              All Disciplines
+            </option>
+
+            {disciplines.map(([code, name]) => (
+              <option key={code} value={code}>
+                {code} - {name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="font-bold">
+          Search Courses
+
+          <input
+            value={search}
+            onChange={(e) =>
+              setSearch(e.target.value)
+            }
+            placeholder="Example: BA 101"
+            className="mt-2 w-full rounded-lg border p-3"
+          />
+        </label>
+
+        <label className="font-bold">
+          Course Level
+
+          <select
+            value={level}
+            onChange={(e) =>
+              setLevel(e.target.value)
+            }
+            className="mt-2 w-full rounded-lg border p-3"
+          >
+            <option value="all">
+              All Levels
+            </option>
+
+            {[1, 2, 3, 4, 5].map((number) => (
+              <option
+                key={number}
+                value={number}
+              >
+                {number}00 Level
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {loading && (
+        <p className="mt-6">
+          Loading courses...
+        </p>
+      )}
+
+      {error && (
+        <div className="mt-6 rounded-lg bg-red-50 p-4 text-red-700">
+          {error}
+          <p className="mt-2 text-sm">
+            Make sure courses.json is inside
+            the public folder.
+          </p>
+        </div>
+      )}
+
+      {!loading && !error && (
+        <>
+          <p className="my-6 text-sm text-slate-500">
+            {filtered.length} courses found
+          </p>
+
+          <div className="space-y-3">
+            {filtered.map((course) => (
+              <article
+                key={course.code}
+                className="rounded-xl border bg-white p-5 shadow-sm"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpanded(
+                      expanded === course.code
+                        ? null
+                        : course.code
+                    )
+                  }
+                  className="flex w-full items-center justify-between text-left"
+                >
+                  <div>
+                    <h2 className="text-xl font-black text-[#154733]">
+                      {course.code}
+                    </h2>
+
+                    <p className="mt-1">
+                      {course.title}
+                    </p>
+
+                    <p className="mt-2 text-sm text-slate-500">
+                      Credits: {course.credits}
+                    </p>
+                  </div>
+
+                  {expanded === course.code ? (
+                    <ChevronUp />
+                  ) : (
+                    <ChevronDown />
+                  )}
+                </button>
+
+                {expanded === course.code && (
+                  (() => {
+                    const rankedProfessors = professors
+                      .map((professor) => {
+                        const courseReviews = (reviews[professor.id] || []).filter(
+                          (review) =>
+                            String(review.course || "").trim().toUpperCase() ===
+                            String(course.code).trim().toUpperCase()
+                        );
+
+                        return {
+                          professor,
+                          courseReviews,
+                          quality: Number(average(courseReviews, "quality")),
+                        };
+                      })
+                      .filter(({ courseReviews }) => courseReviews.length > 0)
+                      .sort((a, b) =>
+                        (b.quality || 0) - (a.quality || 0) ||
+                        a.professor.name.localeCompare(b.professor.name)
+                      );
+
+                    return (
+                      <div className="mt-4 border-t pt-4 text-sm text-slate-600">
+                        <p>
+                          Discipline:{" "}
+                          {disciplines.find(
+                            ([code]) => code === course.discipline
+                          )?.[1] || course.discipline}
+                        </p>
+
+                        <p className="mt-2">
+                          Course Number: {course.number}
+                        </p>
+
+                        <div className="mt-4">
+                          <h3 className="mb-2 font-bold text-[#154733]">
+                            Professors Reviewed for This Course
+                          </h3>
+
+                          {rankedProfessors.length > 0 ? (
+                            <div className="divide-y rounded-lg border bg-white">
+                              {rankedProfessors.map(({ professor, courseReviews, quality }) => (
+                                <div
+                                  key={professor.id}
+                                  className="flex items-center justify-between gap-3 p-3"
+                                >
+                                  <div>
+                                    <p className="font-bold text-slate-900">
+                                      {professor.name}
+                                    </p>
+                                    <p className="text-xs text-slate-500">
+                                      {courseReviews.length} review{courseReviews.length === 1 ? "" : "s"}
+                                    </p>
+                                  </div>
+                                  <b className="text-[#154733]">
+                                    {quality.toFixed(1)} / 5
+                                  </b>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p>No professor reviews yet for this course.</p>
+                          )}
+                        </div>
+
+                        <p className="mt-4">
+                          Course availability and instructors
+                          may vary by term.
+                        </p>
+                      </div>
+                    );
+                  })()
+                )}
+              </article>
+            ))}
+          </div>
+
+          {filtered.length === 0 && (
+            <div className="rounded-xl border bg-white p-6">
+              No matching courses found.
+              Try changing your filters.
+            </div>
+          )}
+        </>
+      )}
+    </main>
+  );
+}
+
+// ==========================================
+// MAIN APPLICATION
+// ==========================================
+
+export default function App() {
+  const [professors, setProfessors] = useState([]);
+  const [tab, setTab] = useState("browse");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("rating");
+
+  const [reviews, setReviews] = useState({});
+
+  const [reviewSearch, setReviewSearch] = useState("");
+  const [courses, setCourses] = useState([]);
+  const [coursesLoading, setCoursesLoading] = useState(true);
+  const [coursesError, setCoursesError] = useState("");
+
+  const [facultyLoading, setFacultyLoading] = useState(true);
+  const [facultyError, setFacultyError] = useState("");
+  useEffect(() => {
+    let active = true;
+    fetch(`${import.meta.env.BASE_URL}${FACULTY_FILE}`, { cache: "no-store" })
+      .then(response => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })
+      .then(data => {
+        if (!Array.isArray(data)) throw new Error("Faculty.json must contain an array");
+        if (active) setProfessors(data.filter(p => p && p.name).map((p, index) => ({
+          ...p,
+          id: p.id || `faculty-${index}`,
+          discipline: p.department || p.dept || p.college || "Unspecified",
+          dept: p.department || p.dept || p.college || "University of Oregon",
+          reviews: Array.isArray(p.reviews) ? p.reviews : []
+        })));
+      })
+      .catch(error => { if (active) setFacultyError(`Unable to load ${FACULTY_FILE}: ${error.message}`); })
+      .finally(() => { if (active) setFacultyLoading(false); });
+    return () => { active = false; };
+  }, []);
+  const [user, setUser] = useState(null);
+  const [signInOpen, setSignInOpen] = useState(false);
+  const [disciplineFilter, setDisciplineFilter] = useState("all");
+  const [open, setOpen] = useState(null);
+
+  useEffect(() => {
+    if (!signInOpen) return;
+
+    function handleEscape(event) {
+      if (event.key === "Escape") {
+        setSignInOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [signInOpen]);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadReviews() {
+      const { data, error } = await supabase
+        .from("reviews")
+        .select(`
+          id,
+          professor_id,
+          course_code,
+          grade,
+          quality,
+          difficulty,
+          clarity,
+          helpfulness,
+          attributes,
+          review_text
+        `)
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        console.error("Error loading reviews:", error.message);
+        return;
+      }
+
+      if (!active) return;
+
+      const grouped = {};
+
+      for (const row of data || []) {
+        const professorId = String(row.professor_id);
+
+        if (!grouped[professorId]) {
+          grouped[professorId] = [];
+        }
+
+        grouped[professorId].push({
+          id: row.id,
+          course: row.course_code,
+          grade: row.grade,
+          quality: row.quality,
+          difficulty: row.difficulty,
+          clarity: row.clarity,
+          helpfulness: row.helpfulness,
+          attributes: row.attributes || [],
+          text: row.review_text,
+        });
+      }
+
+      setReviews(grouped);
+    }
+
+    if (isSupabaseConfigured && supabase) {
+      loadReviews();
+    }
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadCourses() {
+      try {
+        const response = await fetch(
+          `${import.meta.env.BASE_URL}courses.json`
+        );
+
+        if (!response.ok) {
+          throw new Error(`Could not load courses.json (${response.status})`);
+        }
+
+        const data = await response.json();
+
+        if (!Array.isArray(data)) {
+          throw new Error("Course database must contain an array.");
+        }
+
+        if (active) {
+          setCourses(data);
+          setCoursesError("");
+        }
+      } catch (err) {
+        if (active) {
+          setCoursesError(err.message);
+        }
+      } finally {
+        if (active) {
+          setCoursesLoading(false);
+        }
+      }
+    }
+
+    loadCourses();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const [selected, setSelected] = useState(null);
+  const [selectedAttributes, setSelectedAttributes] = useState([]);
+  const [submitted, setSubmitted] = useState(false);
+  const [formKey, setFormKey] = useState(0);
+
+  const professorDisciplines = useMemo(
+    () => [...new Set(professors.map((professor) => professor.discipline))]
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b)),
+    [professors]
+  );
+  const filteredProfessors = useMemo(() => {
+    return professors
+      .filter((professor) => {
+        const matchesName = professor.name
+          .toLowerCase()
+          .includes(query.trim().toLowerCase());
+        const matchesDiscipline =
+          disciplineFilter === "all" ||
+          professor.discipline === disciplineFilter;
+
+        return matchesName && matchesDiscipline;
+      })
+      .sort((a, b) => {
+        if (sort === "name") {
+          return a.name.localeCompare(b.name);
+        }
+
+        return (
+          (Number(professorStats(b, reviews).quality) || 0) -
+          (Number(professorStats(a, reviews).quality) || 0)
+        );
+      });
+  }, [query, disciplineFilter, sort, reviews, professors]);
+
+  const matchingProfessors = professors.filter(
+    (professor) =>
+      professor.name
+        .toLowerCase()
+        .includes(reviewSearch.trim().toLowerCase())
+  );
+
+  function chooseProfessor(professor) {
+    setSelected(professor);
+    setSubmitted(false);
+    setSelectedAttributes([]);
+    setFormKey((current) => current + 1);
+  }
+
+  function toggleAttribute(attribute) {
+    setSelectedAttributes((current) => {
+      if (current.includes(attribute)) {
+        return current.filter(
+          (item) => item !== attribute
+        );
+      }
+
+      if (current.length >= 3) {
+        return current;
+      }
+
+      return [...current, attribute];
+    });
+  }
+
+  async function submitReview(event) {
+    event.preventDefault();
+
+    if (!user) {
+      alert("Please sign in before submitting a review.");
+      return;
+    }
+
+    if (!user.email || !user.email.toLowerCase().endsWith("@uoregon.edu")) {
+      alert(
+        "You must verify a University of Oregon email to submit reviews."
+      );
+      return;
+    }
+
+    if (!selected || selectedAttributes.length !== 3) {
+      alert("Please select exactly three attributes.");
+      return;
+    }
+
+    const form = new FormData(event.currentTarget);
+
+    const course = String(form.get("course") || "")
+      .trim()
+      .toUpperCase();
+
+    const grade = String(form.get("grade") || "")
+      .trim()
+      .toUpperCase();
+
+    const text = "";
+
+    if (!/^[A-Z]{1,4} [0-9]{3}[A-Z]?$/.test(course)) {
+      alert("Enter a valid course, such as BA 299 or BA 101Z.");
+      return;
+    }
+
+    const courseExists = courses.some(
+      (catalogCourse) =>
+        String(catalogCourse.code).trim().toUpperCase() === course
+    );
+
+    if (!courseExists) {
+      alert("This course is not in the University of Oregon course catalog.");
+      return;
+    }
+
+    if (!/^[A-F][+-]?$/.test(grade)) {
+      alert("Enter a valid grade, such as A, B+, or C-.");
+      return;
+    }
+
+    const review = {
+      course,
+      grade,
+      text,
+      quality: Number(form.get("quality")),
+      difficulty: Number(form.get("difficulty")),
+      clarity: Number(form.get("clarity")),
+      helpfulness: Number(form.get("helpfulness")),
+      attributes: [...selectedAttributes],
+    };
+
+    if (!isSupabaseConfigured || !supabase) {
+      alert("Reviews are unavailable because Supabase is not configured.");
+      return;
+    }
+
+    const { error } = await supabase.from("reviews").insert({
+      user_id: user.id,
+      professor_id: String(selected.id),
+      course_code: review.course,
+      grade: review.grade,
+      quality: review.quality,
+      difficulty: review.difficulty,
+      clarity: review.clarity,
+      helpfulness: review.helpfulness,
+      attributes: review.attributes,
+      review_text: review.text,
+    });
+
+    if (error) {
+      console.error("Supabase error:", error);
+      alert("Review could not be saved: " + error.message);
+      return;
+    }
+
+    // Update the page only after Supabase confirms success.
+    setReviews((current) => ({
+      ...current,
+      [selected.id]: [
+        ...(current[selected.id] || []),
+        review,
+      ],
+    }));
+
+    setSubmitted(true);
+    setSelectedAttributes([]);
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F6F7F3] text-slate-900">
+      {/* HEADER */}
+
+      <header className="bg-[#154733] text-white">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4">
+          <div className="flex items-center gap-3">
+            <div className="grid h-10 w-10 place-items-center rounded-lg bg-[#FEE123] font-black text-[#154733]">
+              O
+            </div>
+
+            <div>
+              <h1 className="text-lg font-black">
+                Duck Ratings
+              </h1>
+
+              <p className="text-xs text-[#FEE123]">
+                University of Oregon Demo
+              </p>
+            </div>
+          </div>
+
+          <nav className="flex flex-wrap gap-2">
+            {[
+              ["browse", "Browse Professors"],
+              ["classes", "Browse Classes"],
+              ["review", "Leave a Review"],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                className={`rounded-lg px-3 py-2 text-sm font-bold ${
+                  tab === key
+                    ? "bg-[#FEE123] text-[#154733]"
+                    : "bg-white/10 text-white"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setSignInOpen(true)}
+              className="rounded-lg border border-white/30 bg-white px-3 py-2 text-sm font-bold text-[#154733]"
+            >
+              {user ? "Account" : "Sign In"}
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      {facultyLoading && <p role="status" className="mx-auto max-w-6xl px-4 py-3 text-sm">Loading faculty directory...</p>}
+      {facultyError && <p role="alert" className="mx-auto max-w-6xl px-4 py-3 text-sm text-red-700">{facultyError}</p>}
+      {/* BROWSE CLASSES */}
+
+      {tab === "classes" && (
+        <BrowseClasses
+          courses={courses}
+          professors={professors}
+          reviews={reviews}
+          loading={coursesLoading}
+          error={coursesError}
+        />
+      )}
+
+      {/* BROWSE PROFESSORS */}
+
+      {tab === "browse" && (
+        <main className="mx-auto max-w-6xl px-4 py-10">
+          <div className="mb-8">
+            <div className="flex items-center gap-2 text-[#5F8E3E]">
+              <GraduationCap size={20} />
+              <span className="font-bold">
+                STUDENT DEMO
+              </span>
+            </div>
+
+            <h1 className="mt-2 text-4xl font-black text-[#154733]">
+              Browse Professors
+            </h1>
+
+            <p className="mt-2 text-slate-600">
+              Search professors and explore student reviews.
+            </p>
+          </div>
+
+          <div className="mb-5 flex flex-wrap gap-3">
+            <div className="relative min-w-52 flex-1">
+              <Search
+                size={18}
+                className="absolute left-3 top-3 text-slate-400"
+              />
+
+              <input
+                value={query}
+                onChange={(e) =>
+                  setQuery(e.target.value)
+                }
+                placeholder="Search professor names"
+                className="w-full rounded-lg border bg-white p-3 pl-10"
+              />
+            </div>
+
+            <select
+              value={disciplineFilter}
+              onChange={(e) => setDisciplineFilter(e.target.value)}
+              aria-label="Filter professors by discipline"
+              className="min-w-52 rounded-lg border bg-white p-3"
+            >
+              <option value="all">All Disciplines</option>
+              {professorDisciplines.map((discipline) => (
+                <option key={discipline} value={discipline}>
+                  {discipline}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={sort}
+              onChange={(e) =>
+                setSort(e.target.value)
+              }
+              className="rounded-lg border bg-white p-3"
+            >
+              <option value="rating">
+                Highest Rated
+              </option>
+
+              <option value="name">
+                Name A-Z
+              </option>
+            </select>
+          </div>
+
+          <div className="space-y-4">
+            {filteredProfessors.map((professor) => {
+              const stats = professorStats(
+                professor,
+                reviews
+              );
+
+              return (
+                <article
+                  key={professor.id}
+                  className="rounded-2xl border bg-white shadow-sm"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpen(
+                        open === professor.id
+                          ? null
+                          : professor.id
+                      )
+                    }
+                    className="flex w-full flex-wrap items-center gap-5 p-5 text-left"
+                  >
+                    <div className="grid h-20 w-20 place-items-center rounded-xl bg-[#FEE123] text-3xl font-black text-[#154733]">
+                      {stats.quality}
+                    </div>
+
+                    <div className="min-w-44 flex-1">
+                      <h2 className="text-xl font-black text-[#154733]">
+                        {professor.name}
+                      </h2>
+
+                      <p className="text-sm text-slate-500">
+                        {professor.dept} · University of Oregon
+                      </p>
+
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {stats.topAttributes.map(
+                          (attribute) => (
+                            <span
+                              key={attribute}
+                              className="rounded-full bg-[#154733]/10 px-3 py-1 text-xs font-semibold text-[#154733]"
+                            >
+                              {attribute}
+                            </span>
+                          )
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-5">
+                      <div>
+                        <b>{stats.difficulty}</b>
+
+                        <p className="text-xs text-slate-500">
+                          Difficulty
+                        </p>
+                      </div>
+
+                      <div>
+                        <b>{stats.quality}</b>
+
+                        <p className="text-xs text-slate-500">
+                          Quality
+                        </p>
+                      </div>
+
+                      {open === professor.id ? (
+                        <ChevronUp />
+                      ) : (
+                        <ChevronDown />
+                      )}
+                    </div>
+                  </button>
+
+                  {open === professor.id && (
+                    <div className="border-t bg-[#F9FAF7] p-5">
+                      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                        <b className="text-[#154733]">
+                          Student Reviews ({stats.all.length})
+                        </b>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            chooseProfessor(professor);
+                            setTab("review");
+                          }}
+                          className="rounded-lg bg-[#154733] px-4 py-2 text-sm font-bold text-white"
+                        >
+                          + Leave a Review
+                        </button>
+                      </div>
+
+                      <div className="space-y-3">
+                        {stats.all.map((review, index) => (
+                          <div
+                            key={index}
+                            className="rounded-lg border bg-white p-4"
+                          >
+                            <div className="flex flex-wrap gap-3 text-sm">
+                              <b>{review.course}</b>
+
+                              <span>
+                                Quality {review.quality}/5
+                              </span>
+
+                              <span>
+                                Difficulty {review.difficulty}/5
+                              </span>
+
+                              <span>
+                                Grade: {review.grade}
+                              </span>
+                            </div>
+
+                            <div className="my-2 flex flex-wrap gap-2">
+                              {(review.attributes || []).map(
+                                (attribute) => (
+                                  <span
+                                    key={attribute}
+                                    className="rounded-full bg-slate-100 px-2 py-1 text-xs"
+                                  >
+                                    {attribute}
+                                  </span>
+                                )
+                              )}
+                            </div>
+
+                            <p>{review.text}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </main>
+      )}
+
+      {/* LEAVE A REVIEW */}
+
+      {tab === "review" && (
+        <main className="mx-auto max-w-4xl px-4 py-10">
+          <div className="flex items-center gap-2 text-[#5F8E3E]">
+            <Star size={18} />
+            <b>RATE A PROFESSOR</b>
+          </div>
+
+          <h1 className="mt-2 text-4xl font-black text-[#154733]">
+            Leave a Review
+          </h1>
+
+          {!user && (
+            <button
+              type="button"
+              onClick={() => setSignInOpen(true)}
+              className="mt-6 rounded-xl border border-[#154733] bg-white px-5 py-3 font-bold text-[#154733]"
+            >
+              Sign in to submit a review
+            </button>
+          )}
+
+          {!selected && (
+            <section className="mt-6 rounded-xl border bg-white p-6">
+              <label className="font-bold">
+                Find Your Professor
+
+                <input
+                  autoFocus
+                  value={reviewSearch}
+                  onChange={(e) =>
+                    setReviewSearch(e.target.value)
+                  }
+                  placeholder="Search professor names"
+                  className="mt-3 w-full rounded-lg border p-3"
+                />
+              </label>
+
+              <div className="mt-4 divide-y">
+                {matchingProfessors.slice(0, 100).map((professor) => (
+                  <button
+                    key={professor.id}
+                    type="button"
+                    onClick={() =>
+                     chooseProfessor(professor)
+                    }
+                    className="flex w-full justify-between p-3 text-left hover:bg-slate-50"
+                  >
+                    <span>
+                      <b>{professor.name}</b>
+
+                      <small className="block text-slate-500">
+                        {professor.dept}
+                      </small>
+                    </span>
+
+                    <span className="text-[#5F8E3E]">
+                      Select
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {selected && submitted && (
+            <section className="mt-6 rounded-xl border bg-white p-8 text-center">
+              <h2 className="text-2xl font-black text-[#154733]">
+                Review Submitted!
+              </h2>
+
+              <p className="mt-2">
+                The professor's ratings and attributes
+                have been updated.
+              </p>
+
+              <div className="mt-5 flex justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("browse");
+                    setOpen(selected.id);
+                  }}
+                  className="rounded-lg bg-[#154733] px-4 py-2 text-white"
+                >
+                  View Professor
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelected(null);
+                    setSubmitted(false);
+                  }}
+                  className="rounded-lg border px-4 py-2"
+                >
+                  Review Another
+                </button>
+              </div>
+            </section>
+          )}
+
+          {selected && !submitted && (
+            <form
+              key={formKey}
+              onSubmit={submitReview}
+              className="mt-6 grid gap-5 rounded-xl border bg-white p-6"
+            >
+              <div className="flex justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-black text-[#154733]">
+                    {selected.name}
+                  </h2>
+
+                  <p className="text-sm text-slate-500">
+                    {selected.dept}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelected(null)}
+                  className="text-sm font-bold text-[#5F8E3E]"
+                >
+                  Change
+                </button>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-sm font-bold">
+                  Course Code
+
+                  <input
+                    required
+                    name="course"
+                    maxLength={9}
+                    pattern="[A-Za-z]{1,4} [0-9]{3}[A-Za-z]?"
+                    title="Example: MKTG 311Z"
+                    placeholder="MKTG 311Z"
+                    className="mt-2 w-full rounded-lg border p-3 uppercase"
+                    onChange={(e) => {
+                      const compact = e.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9]/g, "");
+
+                      const letters =
+                        (
+                          compact.match(/^[A-Z]{0,4}/) ||
+                          [""]
+                        )[0];
+
+                      const remainder = compact.slice(letters.length);
+                      const numbers = remainder
+                        .replace(/[^0-9]/g, "")
+                        .slice(0, 3);
+                      const suffix = remainder
+                        .replace(/[^A-Z]/g, "")
+                        .slice(0, 1);
+
+                      e.target.value =
+                        letters +
+                        (numbers
+                          ? " " + numbers + (suffix || "")
+                          : "");
+                    }}
+                  />
+                </label>
+
+                <label className="text-sm font-bold">
+                  Grade
+
+                  <input
+                    required
+                    name="grade"
+                    maxLength={2}
+                    pattern="[A-Fa-f][+-]?"
+                    title="Example: A, B+, C-"
+                    placeholder="A-"
+                    className="mt-2 w-full rounded-lg border p-3 uppercase"
+                    onChange={(e) => {
+                      const clean = e.target.value
+                        .toUpperCase()
+                        .replace(/[^A-F+-]/g, "");
+
+                      const letter =
+                        (
+                          clean.match(/^[A-F]/) ||
+                          [""]
+                        )[0];
+
+                      const modifier = letter
+                        ? (
+                            clean
+                              .slice(1)
+                              .match(/[+-]/) ||
+                            [""]
+                          )[0]
+                        : "";
+
+                      e.target.value =
+                        letter + modifier;
+                    }}
+                  />
+                </label>
+              </div>
+
+              <RatingButtons
+                name="quality"
+                label="Overall Quality"
+              />
+
+              <RatingButtons
+                name="difficulty"
+                label="Difficulty"
+                defaultValue={3}
+              />
+
+              <RatingButtons
+                name="clarity"
+                label="Clarity"
+              />
+
+              <RatingButtons
+                name="helpfulness"
+                label="Helpfulness"
+              />
+
+              <fieldset>
+                <legend className="font-bold text-[#154733]">
+                  Classroom Attributes (
+                  {selectedAttributes.length}/3)
+                </legend>
+
+                <p className="mb-4 text-sm text-slate-500">
+                  Select exactly three attributes.
+                </p>
+
+                {Object.entries(attributeGroups).map(
+                  ([group, attributes]) => (
+                    <div
+                      key={group}
+                      className="mb-4"
+                    >
+                      <h3 className="mb-2 text-sm font-bold">
+                        {group}
+                      </h3>
+
+                      <div className="flex flex-wrap gap-2">
+                        {attributes.map((attribute) => {
+                          const active =
+                            selectedAttributes.includes(
+                              attribute
+                            );
+
+                          return (
+                            <button
+                              key={attribute}
+                              type="button"
+                              disabled={
+                                !active &&
+                                selectedAttributes.length >= 3
+                              }
+                              onClick={() =>
+                                toggleAttribute(attribute)
+                              }
+                              className={`rounded-full border px-3 py-2 text-xs font-semibold ${
+                                active
+                                  ? "bg-[#154733] text-white"
+                                  : "bg-white disabled:opacity-40"
+                              }`}
+                            >
+                              {attribute}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )
+                )}
+              </fieldset>
+              {user ? (
+                <button
+                  type="submit"
+                  disabled={
+                    selectedAttributes.length !== 3
+                  }
+                  className="flex items-center justify-center gap-2 rounded-lg bg-[#154733] p-3 font-bold text-white disabled:opacity-40"
+                >
+                  <MessageSquare size={18} />
+                  Submit Review
+                </button>
+              ) : (
+                <p className="rounded-lg bg-yellow-100 p-3 text-sm">
+                  Please sign in with your email before submitting a review.
+                </p>
+              )}
+            </form>
+          )}
+        </main>
+      )}
+
+      {/* SIGN IN MODAL */}
+
+      {signInOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sign in"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setSignInOpen(false);
+            }
+          }}
+        >
+          <div className="relative w-full max-w-md">
+            <button
+              type="button"
+              onClick={() => setSignInOpen(false)}
+              className="absolute right-3 top-3 z-10 grid h-8 w-8 place-items-center rounded-full bg-slate-100 text-xl text-slate-600 hover:bg-slate-200"
+              aria-label="Close sign-in window"
+            >
+              ×
+            </button>
+            <EmailLogin onUserChange={setUser} />
+          </div>
+        </div>
+      )}
+
+      {/* FOOTER */}
+
+      <footer className="mx-auto max-w-6xl border-t px-4 py-6 text-center text-xs text-slate-500">
+        Unofficial student prototype · Public faculty directory entries · Reviews are saved by authenticated users · Not affiliated with the University of Oregon
+      </footer>
+    </div>
+  );
+}
