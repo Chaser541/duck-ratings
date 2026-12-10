@@ -225,6 +225,13 @@ function RatingButtons({
 // LOADS COURSES FROM courses.json
 // ==========================================
 
+function normalizeCourseCode(value) {
+  return String(value || "")
+    .toUpperCase()
+    .replace(/\s+/g, "")
+    .trim();
+}
+
 function BrowseClasses({ courses, professors, reviews, loading, error }) {
   const [discipline, setDiscipline] = useState("all");
   const [search, setSearch] = useState("");
@@ -235,7 +242,7 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
     const courseReviews = new Map();
 
     Object.values(reviews).flat().forEach((review) => {
-      const code = String(review.course || "").trim().toUpperCase();
+      const code = normalizeCourseCode(review.course);
       if (!code) return;
 
       if (!courseReviews.has(code)) courseReviews.set(code, []);
@@ -381,7 +388,7 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
           <div className="space-y-3">
             {filtered.map((course) => {
               const courseReviews =
-                courseReviewStats.get(String(course.code).trim().toUpperCase()) || [];
+                courseReviewStats.get(normalizeCourseCode(course.code)) || [];
               const courseGrade = averageGrade(courseReviews);
               const courseDifficulty = average(courseReviews, "difficulty");
 
