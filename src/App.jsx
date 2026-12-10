@@ -433,18 +433,6 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
                       Credits: {course.credits}
                     </p>
 
-                    <div className="mt-3 flex flex-wrap gap-2 text-sm">
-                      <span className="rounded-full bg-slate-100 px-3 py-1">
-                        Average grade: {courseGrade
-                          ? `${courseGrade.label} (${courseGrade.points} GPA)`
-                          : "N/A"}
-                      </span>
-                      <span className="rounded-full bg-slate-100 px-3 py-1">
-                        Average difficulty: {courseDifficulty === "N/A"
-                          ? "N/A"
-                          : `${courseDifficulty}/5`}
-                      </span>
-                    </div>
                   </div>
 
                   {expanded === course.code ? (
@@ -454,20 +442,38 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
                   )}
                 </button>
 
+                <div className="mt-3 flex flex-wrap gap-2 border-t pt-3 text-sm">
+                  <span className="rounded-full bg-slate-100 px-3 py-1">
+                    Average grade: {courseGrade
+                      ? `${courseGrade.label} (${courseGrade.points} GPA)`
+                      : "N/A"}
+                  </span>
+                  <span className="rounded-full bg-slate-100 px-3 py-1">
+                    Average difficulty: {courseDifficulty === "N/A"
+                      ? "N/A"
+                      : `${courseDifficulty}/5`}
+                  </span>
+                </div>
+
                 {expanded === course.code && (
                   (() => {
                     const rankedProfessors = professors
                       .map((professor) => {
-                        const courseReviews = (reviews[professor.id] || []).filter(
-                          (review) =>
-                            String(review.course || "").trim().toUpperCase() ===
-                            String(course.code).trim().toUpperCase()
+                        const professorReviews = [
+                          ...(professor.reviews || []),
+                          ...(reviews[professor.id] || []),
+                        ];
+                        const courseReviews = professorReviews.filter((review) =>
+                          normalizeCourseCode(review.course || review.course_code) ===
+                          normalizeCourseCode(course.code)
                         );
 
                         return {
                           professor,
                           courseReviews,
                           quality: Number(average(courseReviews, "quality")),
+                          grade: averageGrade(courseReviews),
+                          difficulty: average(courseReviews, "difficulty"),
                         };
                       })
                       .filter(({ courseReviews }) => courseReviews.length > 0)
@@ -496,7 +502,7 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
 
                           {rankedProfessors.length > 0 ? (
                             <div className="divide-y rounded-lg border bg-white">
-                              {rankedProfessors.map(({ professor, courseReviews, quality }) => (
+                              {rankedProfessors.map(({ professor, courseReviews, quality, grade, difficulty }) => (
                                 <div
                                   key={professor.id}
                                   className="flex items-center justify-between gap-3 p-3"
@@ -507,6 +513,11 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
                                     </p>
                                     <p className="text-xs text-slate-500">
                                       {courseReviews.length} review{courseReviews.length === 1 ? "" : "s"}
+                                    </p>
+                                    <p className="text-xs text-slate-500">
+                                      Average grade: {grade ? `${grade.label} (${grade.points} GPA)` : "N/A"}
+                                      {" · "}
+                                      Average difficulty: {difficulty === "N/A" ? "N/A" : `${difficulty}/5`}
                                     </p>
                                   </div>
                                   <b className="text-[#154733]">
