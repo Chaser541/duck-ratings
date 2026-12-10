@@ -318,6 +318,182 @@ function DevicePolicySwitch({ value, onChange }) {
   );
 }
 
+function RecommendationForm({ user }) {
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+  const [lastSubmittedAt, setLastSubmittedAt] = useState(null);
+  const [remainingMs, setRemainingMs] = useState(0);
+  const [loading, setLoading] = useState(Boolean(user));
+  const [submitting, setSubmitting] = useState(false);
+  const [status, setStatus] = useState("");
+  const cooldownMs = 2 * 60 * 60 * 1000;
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadLastSubmission() {
+      if (!user || !supabase) {
+        setLoading(false);
+        setLastSubmittedAt(null);
+        return;
+      }
+
+      setLoading(true);
+      const { data, error } = await supabase
+        .from("recommendations")
+        .select("created_at")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (!active) return;
+
+      if (error) {
+        console.error("Could not load recommendation cooldown:", error.message);
+        setStatus("Recommendation storage needs to be set up in Supabase before you can submit.");
+      } else {
+        setLastSubmittedAt(data?.created_at || null);
+      }
+
+      setLoading(false);
+    }
+
+    loadLastSubmission();
+    return () => { active = false; };
+  }, [user]);
+
+  useEffect(() => {
+    function updateCooldown() {
+      if (!lastSubmittedAt) {
+        setRemainingMs(0);
+        return;
+      }
+
+      setRemainingMs(Math.max(0, new Date(lastSubmittedAt).getTime() + cooldownMs - Date.now()));
+    }
+
+    updateCooldown();
+    const timer = window.setInterval(updateCooldown, 1000);
+    return () => window.clearInterval(timer);
+  }, [lastSubmittedAt, cooldownMs]);
+
+  async function submitRecommendation(event) {
+    event.preventDefault();
+    setStatus("");
+
+    const cleanSubject = subject.trim();
+    const cleanMessage = message.trim();
+    if (!cleanSubject || cleanSubject.length > 50 || !cleanMessage || cleanMessage.length > 200) {
+      setStatus("Add a subject (up to 50 characters) and recommendation (up to 200 characters).");
+      return;
+    }
+
+    if (remainingMs > 0) {
+      setStatus("You can submit another recommendation when the two-hour cooldown ends.");
+      return;
+    }
+
+    setSubmitting(true);
+    const { data, error } = await supabase
+      .from("recommendations")
+      .insert({
+        user_id: user.id,
+        subject: cleanSubject,
+        message: cleanMessage,
+      })
+      .select("created_at")
+      .single();
+    setSubmitting(false);
+
+    if (error) {
+      console.error("Could not save recommendation:", error.message);
+      if (error.code === "23514" || error.message.includes("recommendation_cooldown")) {
+        setStatus("One recommendation every two hours, please. Your cooldown is still active.");
+      } else {
+        setStatus("Could not save this recommendation. Make sure the Supabase recommendation migration has been run.");
+      }
+      return;
+    }
+
+    setLastSubmittedAt(data.created_at);
+    setSubject("");
+    setMessage("");
+    setStatus("Recommendation sent privately to the Duck Ratings admins. Thanks!");
+  }
+
+  const hours = Math.floor(remainingMs / (60 * 60 * 1000));
+  const minutes = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
+  const seconds = Math.floor((remainingMs % (60 * 1000)) / 1000);
+
+  return (
+    <main className="mx-auto max-w-3xl px-4 py-10">
+      <div className="flex items-center gap-2 text-[#5F8E3E]">
+        <MessageSquare size={18} />
+        <b>PRIVATE FEEDBACK</b>
+      </div>
+      <h1 className="mt-2 text-4xl font-black text-[#154733]">Recommendations</h1>
+      <p className="mt-2 text-slate-600">
+        Share a suggestion privately with the Duck Ratings admins. Recommendations are not shown publicly.
+      </p>
+
+      {!user ? (
+        <section className="mt-6 rounded-xl border bg-white p-6">
+          <p>Sign in to send a private recommendation.</p>
+        </section>
+      ) : (
+        <form onSubmit={submitRecommendation} className="mt-6 grid gap-5 rounded-xl border bg-white p-6">
+          <label className="text-sm font-bold text-[#154733]">
+            Subject
+            <input
+              required
+              maxLength={50}
+              value={subject}
+              onChange={(event) => setSubject(event.target.value)}
+              placeholder="Short summary"
+              className="mt-2 w-full rounded-lg border p-3 font-normal text-slate-900"
+            />
+            <span className="mt-1 block text-right text-xs font-normal text-slate-500">
+              {subject.length}/50
+            </span>
+          </label>
+
+          <label className="text-sm font-bold text-[#154733]">
+            Recommendation
+            <textarea
+              required
+              maxLength={200}
+              rows={5}
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              placeholder="What would you like us to improve?"
+              className="mt-2 w-full resize-y rounded-lg border p-3 font-normal text-slate-900"
+            />
+            <span className="mt-1 block text-right text-xs font-normal text-slate-500">
+              {message.length}/200
+            </span>
+          </label>
+
+          {remainingMs > 0 && !loading && (
+            <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" role="status">
+              You can send another recommendation in {hours}h {minutes}m {seconds}s.
+            </p>
+          )}
+          {status && <p className="rounded-lg bg-slate-100 p-3 text-sm" role="status">{status}</p>}
+
+          <button
+            type="submit"
+            disabled={loading || submitting || remainingMs > 0 || !subject.trim() || !message.trim()}
+            className="rounded-lg bg-[#154733] p-3 font-bold text-white disabled:opacity-40"
+          >
+            {loading ? "Checking availability..." : submitting ? "Sending..." : "Send Recommendation"}
+          </button>
+        </form>
+      )}
+    </main>
+  );
+}
+
 // ==========================================
 // BROWSE CLASSES
 // LOADS COURSES FROM courses.json
@@ -1197,6 +1373,7 @@ export default function App() {
               ["browse", "Browse Professors"],
               ["classes", "Browse Classes"],
               ["review", "Leave a Review"],
+              ["recommendations", "Recommendations"],
             ].map(([key, label]) => (
               <button
                 key={key}
@@ -1224,6 +1401,11 @@ export default function App() {
 
       {facultyLoading && <p role="status" className="mx-auto max-w-6xl px-4 py-3 text-sm">Loading faculty directory...</p>}
       {facultyError && <p role="alert" className="mx-auto max-w-6xl px-4 py-3 text-sm text-red-700">{facultyError}</p>}
+
+      {tab === "recommendations" && (
+        <RecommendationForm user={user} />
+      )}
+
       {/* BROWSE CLASSES */}
 
       {tab === "classes" && (
