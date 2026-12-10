@@ -124,7 +124,15 @@ const gradeLabels = Object.entries(gradePoints)
 
 function averageGrade(reviews) {
   const points = reviews
-    .map((review) => gradePoints[String(review.grade || "").toUpperCase()])
+    .map((review) => {
+      const grade = String(review.grade || "")
+        .trim()
+        .toUpperCase()
+        .replace(/\s+/g, "")
+        .replace(/−/g, "-");
+
+      return gradePoints[grade];
+    })
     .filter(Number.isFinite);
 
   if (!points.length) return null;
@@ -240,9 +248,13 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
 
   const courseReviewStats = useMemo(() => {
     const courseReviews = new Map();
+    const allReviews = [
+      ...professors.flatMap((professor) => professor.reviews || []),
+      ...Object.values(reviews).flat(),
+    ];
 
-    Object.values(reviews).flat().forEach((review) => {
-      const code = normalizeCourseCode(review.course);
+    allReviews.forEach((review) => {
+      const code = normalizeCourseCode(review.course || review.course_code);
       if (!code) return;
 
       if (!courseReviews.has(code)) courseReviews.set(code, []);
@@ -250,7 +262,7 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
     });
 
     return courseReviews;
-  }, [reviews]);
+  }, [professors, reviews]);
 
   const filtered = useMemo(() => {
     return courses.filter((course) => {
