@@ -77,6 +77,39 @@ const attributeGroups = {
   ],
 };
 
+const devicePolicyOptions = [
+  { value: "notebook_only", label: "Notebook only" },
+  { value: "device_friendly", label: "Device friendly" },
+];
+
+function averageDevicePolicy(reviews) {
+  const votes = reviews
+    .map((review) => review.device_policy || review.devicePolicy)
+    .filter((policy) => devicePolicyOptions.some((option) => option.value === policy));
+
+  if (!votes.length) return null;
+
+  const counts = votes.reduce((result, policy) => {
+    result[policy] = (result[policy] || 0) + 1;
+    return result;
+  }, {});
+
+  const winner = devicePolicyOptions.reduce((best, option) =>
+    (counts[option.value] || 0) > (counts[best.value] || 0) ? option : best
+  );
+
+  if (counts[winner.value] * 2 <= votes.length) {
+    return { label: "Mixed device policy", count: votes.length };
+  }
+
+  return {
+    value: winner.value,
+    label: winner.label,
+    count: votes.length,
+    percentage: Math.round((counts[winner.value] / votes.length) * 100),
+  };
+}
+
 // ==========================================
 // RATING CALCULATIONS
 // ==========================================
@@ -181,6 +214,7 @@ function professorStats(professor, newReviews) {
     quality: average(all, "quality"),
     difficulty: average(all, "difficulty"),
     topAttributes,
+    devicePolicy: averageDevicePolicy(all),
   };
 }
 
@@ -221,6 +255,46 @@ function RatingButtons({
             />
 
             {number}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function DevicePolicySwitch({ value, onChange }) {
+  return (
+    <fieldset>
+      <legend className="font-bold text-[#154733]">
+        Teaching Style <span className="text-red-600">(required)</span>
+      </legend>
+      <p className="mb-3 text-sm text-slate-500">
+        Choose the device policy that best describes this class.
+      </p>
+      <div
+        role="radiogroup"
+        aria-label="Teaching style device policy"
+        className="grid grid-cols-2 rounded-xl bg-slate-100 p-1"
+      >
+        {devicePolicyOptions.map((option) => (
+          <label
+            key={option.value}
+            className={`cursor-pointer rounded-lg px-3 py-3 text-center text-sm font-bold transition-colors ${
+              value === option.value
+                ? "bg-[#154733] text-white shadow"
+                : "text-slate-600 hover:bg-white"
+            }`}
+          >
+            <input
+              type="radio"
+              name="device_policy"
+              value={option.value}
+              checked={value === option.value}
+              onChange={() => onChange(option.value)}
+              required
+              className="sr-only"
+            />
+            {option.label}
           </label>
         ))}
       </div>
@@ -474,6 +548,7 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
                           quality: Number(average(courseReviews, "quality")),
                           grade: averageGrade(courseReviews),
                           difficulty: average(courseReviews, "difficulty"),
+                          devicePolicy: averageDevicePolicy(courseReviews),
                         };
                       })
                       .filter(({ courseReviews }) => courseReviews.length > 0)
@@ -502,7 +577,7 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
 
                           {rankedProfessors.length > 0 ? (
                             <div className="divide-y rounded-lg border bg-white">
-                              {rankedProfessors.map(({ professor, courseReviews, quality, grade, difficulty }) => (
+                              {rankedProfessors.map(({ professor, courseReviews, quality, grade, difficulty, devicePolicy }) => (
                                 <div
                                   key={professor.id}
                                   className="flex items-center justify-between gap-3 p-3"
@@ -519,6 +594,12 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
                                       {" · "}
                                       Average difficulty: {difficulty === "N/A" ? "N/A" : `${difficulty}/5`}
                                     </p>
+                                    {devicePolicy && (
+                                      <p className="mt-1 text-xs font-semibold text-[#154733]">
+                                        Device policy: {devicePolicy.label}
+                                        {devicePolicy.percentage ? ` (${devicePolicy.percentage}%)` : ""}
+                                      </p>
+                                    )}
                                   </div>
                                   <b className="text-[#154733]">
                                     {quality.toFixed(1)} / 5
@@ -630,6 +711,7 @@ export default function App() {
           clarity,
           helpfulness,
           attributes,
+          device_policy,
           review_text
         `)
         .order("created_at", { ascending: false });
@@ -659,6 +741,7 @@ export default function App() {
           clarity: row.clarity,
           helpfulness: row.helpfulness,
           attributes: row.attributes || [],
+          device_policy: row.device_policy,
           text: row.review_text,
         });
       }
@@ -745,6 +828,7 @@ export default function App() {
 
   const [selected, setSelected] = useState(null);
   const [selectedAttributes, setSelectedAttributes] = useState([]);
+  const [selectedDevicePolicy, setSelectedDevicePolicy] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [formKey, setFormKey] = useState(0);
 
@@ -789,6 +873,7 @@ export default function App() {
     setSelected(professor);
     setSubmitted(false);
     setSelectedAttributes([]);
+    setSelectedDevicePolicy("");
     setFormKey((current) => current + 1);
   }
 
@@ -823,8 +908,8 @@ export default function App() {
       return;
     }
 
-    if (!selected || selectedAttributes.length !== 3) {
-      alert("Please select exactly three attributes.");
+    if (!selected || selectedAttributes.length !== 3 || !selectedDevicePolicy) {
+      alert("Please choose one teaching style and exactly three classroom attributes.");
       return;
     }
 
@@ -951,6 +1036,7 @@ export default function App() {
       clarity: Number(form.get("clarity")),
       helpfulness: Number(form.get("helpfulness")),
       attributes: [...selectedAttributes],
+      device_policy: selectedDevicePolicy,
     };
 
     const reviewRecord = {
@@ -963,6 +1049,7 @@ export default function App() {
       clarity: review.clarity,
       helpfulness: review.helpfulness,
       attributes: review.attributes,
+      device_policy: review.device_policy,
       review_text: review.text,
     };
 
@@ -1044,6 +1131,7 @@ export default function App() {
 
     setSubmitted(true);
     setSelectedAttributes([]);
+    setSelectedDevicePolicy("");
   }
 
   return (
@@ -1227,6 +1315,14 @@ export default function App() {
                               {attribute}
                             </span>
                           )
+                        )}
+                        {stats.devicePolicy && (
+                          <span className="rounded-full bg-[#FEE123]/70 px-3 py-1 text-xs font-semibold text-[#154733]">
+                            Device policy: {stats.devicePolicy.label}
+                            {stats.devicePolicy.percentage
+                              ? ` · ${stats.devicePolicy.percentage}%`
+                              : ""}
+                          </span>
                         )}
                       </div>
                     </div>
@@ -1551,6 +1647,11 @@ export default function App() {
                 label="Helpfulness"
               />
 
+              <DevicePolicySwitch
+                value={selectedDevicePolicy}
+                onChange={setSelectedDevicePolicy}
+              />
+
               <fieldset>
                 <legend className="font-bold text-[#154733]">
                   Classroom Attributes (
@@ -1608,7 +1709,7 @@ export default function App() {
                 <button
                   type="submit"
                   disabled={
-                    selectedAttributes.length !== 3
+                    selectedAttributes.length !== 3 || !selectedDevicePolicy
                   }
                   className="flex items-center justify-center gap-2 rounded-lg bg-[#154733] p-3 font-bold text-white disabled:opacity-40"
                 >
