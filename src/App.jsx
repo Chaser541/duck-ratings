@@ -54,6 +54,7 @@ const attributeGroups = {
     "Fair grading",
     "Encourages participation",
     "Provides useful examples",
+    "Flexible Attendance",
   ],
   Moderate: [
     "Lecture focused",
@@ -64,6 +65,7 @@ const attributeGroups = {
     "Fast paced",
     "Independent work",
     "Frequent assignments",
+    "Frequent Writing",
   ],
   Negative: [
     "Tough grading",
@@ -74,6 +76,7 @@ const attributeGroups = {
     "Hard to reach",
     "Unclear expectations",
     "Moves through material quickly",
+    "Pop-Quizzes",
   ],
 };
 
