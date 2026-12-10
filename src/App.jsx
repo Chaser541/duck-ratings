@@ -101,6 +101,50 @@ function average(reviews, field) {
   return (total / values.length).toFixed(1);
 }
 
+const gradePoints = {
+  "A+": 4,
+  A: 4,
+  "A-": 3.7,
+  "B+": 3.3,
+  B: 3,
+  "B-": 2.7,
+  "C+": 2.3,
+  C: 2,
+  "C-": 1.7,
+  "D+": 1.3,
+  D: 1,
+  "D-": 0.7,
+  "F+": 0,
+  F: 0,
+};
+
+const gradeLabels = Object.entries(gradePoints)
+  .filter(([grade]) => grade !== "A+")
+  .map(([grade, points]) => ({ grade, points }));
+
+function averageGrade(reviews) {
+  const points = reviews
+    .map((review) => gradePoints[String(review.grade || "").toUpperCase()])
+    .filter(Number.isFinite);
+
+  if (!points.length) return null;
+
+  const averagePoints =
+    points.reduce((total, point) => total + point, 0) / points.length;
+  const closestGrade = gradeLabels.reduce((closest, candidate) =>
+    Math.abs(candidate.points - averagePoints) <
+    Math.abs(closest.points - averagePoints)
+      ? candidate
+      : closest
+  );
+
+  return {
+    points: averagePoints.toFixed(2),
+    label: closestGrade.grade,
+    count: points.length,
+  };
+}
+
 function professorStats(professor, newReviews) {
   const all = [
     ...(professor.reviews || []),
@@ -186,6 +230,20 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
   const [search, setSearch] = useState("");
   const [level, setLevel] = useState("all");
   const [expanded, setExpanded] = useState(null);
+
+  const courseReviewStats = useMemo(() => {
+    const courseReviews = new Map();
+
+    Object.values(reviews).flat().forEach((review) => {
+      const code = String(review.course || "").trim().toUpperCase();
+      if (!code) return;
+
+      if (!courseReviews.has(code)) courseReviews.set(code, []);
+      courseReviews.get(code).push(review);
+    });
+
+    return courseReviews;
+  }, [reviews]);
 
   const filtered = useMemo(() => {
     return courses.filter((course) => {
@@ -321,11 +379,17 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
           </p>
 
           <div className="space-y-3">
-            {filtered.map((course) => (
-              <article
-                key={course.code}
-                className="rounded-xl border bg-white p-5 shadow-sm"
-              >
+            {filtered.map((course) => {
+              const courseReviews =
+                courseReviewStats.get(String(course.code).trim().toUpperCase()) || [];
+              const courseGrade = averageGrade(courseReviews);
+              const courseDifficulty = average(courseReviews, "difficulty");
+
+              return (
+                <article
+                  key={course.code}
+                  className="rounded-xl border bg-white p-5 shadow-sm"
+                >
                 <button
                   type="button"
                   onClick={() =>
@@ -349,6 +413,19 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
                     <p className="mt-2 text-sm text-slate-500">
                       Credits: {course.credits}
                     </p>
+
+                    <div className="mt-3 flex flex-wrap gap-2 text-sm">
+                      <span className="rounded-full bg-slate-100 px-3 py-1">
+                        Average grade: {courseGrade
+                          ? `${courseGrade.label} (${courseGrade.points} GPA)`
+                          : "N/A"}
+                      </span>
+                      <span className="rounded-full bg-slate-100 px-3 py-1">
+                        Average difficulty: {courseDifficulty === "N/A"
+                          ? "N/A"
+                          : `${courseDifficulty}/5`}
+                      </span>
+                    </div>
                   </div>
 
                   {expanded === course.code ? (
@@ -432,8 +509,9 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
                     );
                   })()
                 )}
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
 
           {filtered.length === 0 && (
