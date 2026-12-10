@@ -853,11 +853,9 @@ export default function App() {
     const professorId = String(selected.id);
     const { data: existingReviews, error: existingReviewError } = await supabase
       .from("reviews")
-      .select("id")
+      .select("id, course_code")
       .eq("user_id", user.id)
-      .eq("professor_id", professorId)
-      .eq("course_code", course)
-      .limit(1);
+      .eq("professor_id", professorId);
 
     if (existingReviewError) {
       console.error("Could not check for an existing review:", existingReviewError.message);
@@ -865,10 +863,9 @@ export default function App() {
       return;
     }
 
-    if (existingReviews?.length) {
-      alert("You have already reviewed this professor for this course. Only one review per course and professor is allowed.");
-      return;
-    }
+    let existingReview = existingReviews?.find(
+      (savedReview) => normalizeCourseCode(savedReview.course_code) === normalizeCourseCode(course)
+    );
 
     const courseExists = courses.some(
       (catalogCourse) =>
@@ -956,7 +953,7 @@ export default function App() {
       attributes: [...selectedAttributes],
     };
 
-    const { error } = await supabase.from("reviews").insert({
+    const reviewRecord = {
       user_id: user.id,
       professor_id: professorId,
       course_code: review.course,
@@ -967,24 +964,77 @@ export default function App() {
       helpfulness: review.helpfulness,
       attributes: review.attributes,
       review_text: review.text,
-    });
+    };
 
-    if (error) {
-      console.error("Supabase error:", error);
-      if (error.code === "23505") {
-        alert("You have already reviewed this professor for this course. Only one review per course and professor is allowed.");
+    let saveError;
+
+    if (existingReview) {
+      const { data: updatedReview, error } = await supabase
+        .from("reviews")
+        .update(reviewRecord)
+        .eq("id", existingReview.id)
+        .eq("user_id", user.id)
+        .select("id")
+        .maybeSingle();
+      saveError = error || (!updatedReview
+        ? new Error("Review was not updated. Apply the review-replacement Supabase migration and try again.")
+        : null);
+    } else {
+      const { error } = await supabase
+        .from("reviews")
+        .insert(reviewRecord);
+      saveError = error;
+
+      if (saveError?.code === "23505") {
+        const { data: concurrentReviews, error: lookupError } = await supabase
+          .from("reviews")
+          .select("id, course_code")
+          .eq("user_id", user.id)
+          .eq("professor_id", professorId);
+
+        if (!lookupError) {
+          existingReview = concurrentReviews?.find(
+            (savedReview) => normalizeCourseCode(savedReview.course_code) === normalizeCourseCode(course)
+          );
+
+          if (existingReview) {
+            const { data: updatedReview, error: updateError } = await supabase
+              .from("reviews")
+              .update(reviewRecord)
+              .eq("id", existingReview.id)
+              .eq("user_id", user.id)
+              .select("id")
+              .maybeSingle();
+            saveError = updateError || (!updatedReview
+              ? new Error("Review was not updated. Apply the review-replacement Supabase migration and try again.")
+              : null);
+          }
+        }
+      }
+    }
+
+    if (saveError) {
+      console.error("Supabase error:", saveError);
+      if (saveError.code === "23505") {
+        alert("Your previous review could not be replaced. Please refresh and try again.");
         return;
       }
-      alert("Review could not be saved: " + error.message);
+      alert("Review could not be saved: " + saveError.message);
       return;
     }
 
     // Update the page only after Supabase confirms success.
+    const savedReview = existingReview
+      ? { ...review, id: existingReview.id }
+      : review;
+
     setReviews((current) => ({
       ...current,
       [selected.id]: [
-        ...(current[selected.id] || []),
-        review,
+        ...(current[selected.id] || []).filter(
+          (saved) => !existingReview || saved.id !== existingReview.id
+        ),
+        savedReview,
       ],
     }));
 
