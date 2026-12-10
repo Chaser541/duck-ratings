@@ -586,8 +586,35 @@ export default function App() {
           throw new Error("Course database must contain an array.");
         }
 
+        let dynamicCourses = [];
+
+        if (isSupabaseConfigured && supabase) {
+          const { data: storedCourses, error } = await supabase
+            .from("course_catalog")
+            .select("code, discipline, number, title, credits, source")
+            .order("code", { ascending: true });
+
+          if (error) {
+            console.error("Error loading added courses:", error.message);
+          } else {
+            dynamicCourses = storedCourses || [];
+          }
+        }
+
+        const combinedCourses = new Map();
+
+        [...data, ...dynamicCourses].forEach((catalogCourse) => {
+          if (!catalogCourse?.code) return;
+
+          const code = String(catalogCourse.code).trim().toUpperCase();
+          combinedCourses.set(code, {
+            ...catalogCourse,
+            code,
+          });
+        });
+
         if (active) {
-          setCourses(data);
+          setCourses([...combinedCourses.values()]);
           setCoursesError("");
         }
       } catch (err) {
@@ -716,13 +743,73 @@ export default function App() {
     );
 
     if (!courseExists) {
-      alert("This course is not in the University of Oregon course catalog.");
-      return;
-    }
+      const isRealClass = window.confirm(
+        `${course} is not in the course catalog. Is this a real University of Oregon class?`
+      );
 
-    if (!/^[A-F][+-]?$/.test(grade)) {
-      alert("Enter a valid grade, such as A, B+, or C-.");
-      return;
+      const responseRecord = {
+        course_code: course,
+        user_id: user.id,
+        is_real_class: isRealClass,
+        recorded_at: new Date().toISOString(),
+      };
+
+      try {
+        const savedResponses = JSON.parse(
+          localStorage.getItem("courseCatalogResponses") || "[]"
+        );
+        localStorage.setItem(
+          "courseCatalogResponses",
+          JSON.stringify([...savedResponses, responseRecord])
+        );
+      } catch (error) {
+        console.error("Could not save course response locally:", error);
+      }
+
+      if (isSupabaseConfigured && supabase) {
+        const { error: responseError } = await supabase
+          .from("course_catalog_responses")
+          .insert(responseRecord);
+
+        if (responseError) {
+          console.error("Could not record course response:", responseError.message);
+        }
+      }
+
+      if (!isRealClass) {
+        alert("The course was not added to the catalog and the response was recorded.");
+        return;
+      }
+
+      const [discipline, number] = course.split(" ");
+      const addedCourse = {
+        code: course,
+        discipline,
+        number,
+        title: "User-reported course",
+        credits: "N/A",
+        source: "User-confirmed course",
+        created_by: user.id,
+      };
+
+      setCourses((current) => {
+        if (current.some((catalogCourse) => catalogCourse.code === course)) {
+          return current;
+        }
+        return [...current, addedCourse].sort((a, b) =>
+          String(a.code).localeCompare(String(b.code))
+        );
+      });
+
+      if (isSupabaseConfigured && supabase) {
+        const { error: catalogError } = await supabase
+          .from("course_catalog")
+          .upsert(addedCourse, { onConflict: "code" });
+
+        if (catalogError) {
+          console.error("Could not add course to the catalog:", catalogError.message);
+        }
+      }
     }
 
     const review = {
