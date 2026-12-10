@@ -434,7 +434,7 @@ function RecommendationForm({ user }) {
       </div>
       <h1 className="mt-2 text-4xl font-black text-[#154733]">Recommendations</h1>
       <p className="mt-2 text-slate-600">
-        Share a suggestion privately with the Duck Ratings admins. Recommendations are not shown publicly.
+        Share a suggestion privately with the Duck Ratings admins. Recommendations are not shown publicly and are cleared on the first of each month (UTC).
       </p>
 
       {!user ? (
