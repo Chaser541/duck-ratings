@@ -186,34 +186,47 @@ function averageGrade(reviews) {
   };
 }
 
+function topAttributesByGroup(reviews) {
+  const counts = {};
+
+  Object.keys(attributeGroups).forEach((group) => {
+    counts[group] = {};
+  });
+
+  reviews.forEach((review) => {
+    (review.attributes || []).forEach((attribute) => {
+      const group = Object.entries(attributeGroups).find(([, attributes]) =>
+        attributes.includes(attribute)
+      )?.[0];
+
+      if (group) {
+        counts[group][attribute] = (counts[group][attribute] || 0) + 1;
+      }
+    });
+  });
+
+  return Object.fromEntries(
+    Object.entries(counts).map(([group, attributes]) => [
+      group,
+      Object.entries(attributes)
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 3)
+        .map(([attribute]) => attribute),
+    ])
+  );
+}
+
 function professorStats(professor, newReviews) {
   const all = [
     ...(professor.reviews || []),
     ...(newReviews[professor.id] || []),
   ];
 
-  const counts = {};
-
-  all.forEach((review) => {
-    (review.attributes || []).forEach((attribute) => {
-      counts[attribute] = (counts[attribute] || 0) + 1;
-    });
-  });
-
-  const topAttributes = Object.entries(counts)
-    .sort(
-      (a, b) =>
-        b[1] - a[1] ||
-        a[0].localeCompare(b[0])
-    )
-    .slice(0, 3)
-    .map(([attribute]) => attribute);
-
   return {
     all,
     quality: average(all, "quality"),
     difficulty: average(all, "difficulty"),
-    topAttributes,
+    topAttributes: topAttributesByGroup(all),
     devicePolicy: averageDevicePolicy(all),
   };
 }
@@ -549,6 +562,7 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
                           grade: averageGrade(courseReviews),
                           difficulty: average(courseReviews, "difficulty"),
                           devicePolicy: averageDevicePolicy(courseReviews),
+                          topAttributes: topAttributesByGroup(courseReviews),
                         };
                       })
                       .filter(({ courseReviews }) => courseReviews.length > 0)
@@ -577,7 +591,7 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
 
                           {rankedProfessors.length > 0 ? (
                             <div className="divide-y rounded-lg border bg-white">
-                              {rankedProfessors.map(({ professor, courseReviews, quality, grade, difficulty, devicePolicy }) => (
+                              {rankedProfessors.map(({ professor, courseReviews, quality, grade, difficulty, devicePolicy, topAttributes }) => (
                                 <div
                                   key={professor.id}
                                   className="flex items-center justify-between gap-3 p-3"
@@ -600,6 +614,14 @@ function BrowseClasses({ courses, professors, reviews, loading, error }) {
                                         {devicePolicy.percentage ? ` (${devicePolicy.percentage}%)` : ""}
                                       </p>
                                     )}
+                                    <div className="mt-2 space-y-1">
+                                      {Object.entries(topAttributes).map(([group, attributes]) => attributes.length > 0 && (
+                                        <p key={group} className="text-xs text-slate-500">
+                                          <span className="font-semibold">{group}:</span>{" "}
+                                          {attributes.join(" · ")}
+                                        </p>
+                                      ))}
+                                    </div>
                                   </div>
                                   <b className="text-[#154733]">
                                     {quality.toFixed(1)} / 5
@@ -885,7 +907,14 @@ export default function App() {
         );
       }
 
-      if (current.length >= 3) {
+      const group = Object.entries(attributeGroups).find(([, attributes]) =>
+        attributes.includes(attribute)
+      )?.[0];
+      const selectedInGroup = current.filter((item) =>
+        attributeGroups[group]?.includes(item)
+      ).length;
+
+      if (selectedInGroup >= 2) {
         return current;
       }
 
@@ -908,8 +937,12 @@ export default function App() {
       return;
     }
 
-    if (!selected || selectedAttributes.length !== 3 || !selectedDevicePolicy) {
-      alert("Please choose one teaching style and exactly three classroom attributes.");
+    const hasTwoPerGroup = Object.values(attributeGroups).every((attributes) =>
+      selectedAttributes.filter((item) => attributes.includes(item)).length === 2
+    );
+
+    if (!selected || !hasTwoPerGroup || !selectedDevicePolicy) {
+      alert("Please choose one teaching style and exactly two attributes from each classroom category.");
       return;
     }
 
@@ -1305,17 +1338,22 @@ export default function App() {
                         {professor.dept} · University of Oregon
                       </p>
 
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {stats.topAttributes.map(
-                          (attribute) => (
-                            <span
-                              key={attribute}
-                              className="rounded-full bg-[#154733]/10 px-3 py-1 text-xs font-semibold text-[#154733]"
-                            >
-                              {attribute}
+                      <div className="mt-3 flex flex-wrap items-center gap-3">
+                        {Object.entries(stats.topAttributes).map(([group, attributes]) => attributes.length > 0 && (
+                          <div key={group} className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                              {group}
                             </span>
-                          )
-                        )}
+                            {attributes.map((attribute) => (
+                              <span
+                                key={`${group}-${attribute}`}
+                                className="rounded-full bg-[#154733]/10 px-2.5 py-1 text-xs font-semibold text-[#154733]"
+                              >
+                                {attribute}
+                              </span>
+                            ))}
+                          </div>
+                        ))}
                         {stats.devicePolicy && (
                           <span className="rounded-full bg-[#FEE123]/70 px-3 py-1 text-xs font-semibold text-[#154733]">
                             Device policy: {stats.devicePolicy.label}
@@ -1655,11 +1693,11 @@ export default function App() {
               <fieldset>
                 <legend className="font-bold text-[#154733]">
                   Classroom Attributes (
-                  {selectedAttributes.length}/3)
+                  {selectedAttributes.length}/6)
                 </legend>
 
                 <p className="mb-4 text-sm text-slate-500">
-                  Select exactly three attributes.
+                  Select exactly two attributes from each category.
                 </p>
 
                 {Object.entries(attributeGroups).map(
@@ -1669,7 +1707,7 @@ export default function App() {
                       className="mb-4"
                     >
                       <h3 className="mb-2 text-sm font-bold">
-                        {group}
+                        {group} ({selectedAttributes.filter((item) => attributes.includes(item)).length}/2)
                       </h3>
 
                       <div className="flex flex-wrap gap-2">
@@ -1685,7 +1723,7 @@ export default function App() {
                               type="button"
                               disabled={
                                 !active &&
-                                selectedAttributes.length >= 3
+                                selectedAttributes.filter((item) => attributes.includes(item)).length >= 2
                               }
                               onClick={() =>
                                 toggleAttribute(attribute)
@@ -1709,7 +1747,11 @@ export default function App() {
                 <button
                   type="submit"
                   disabled={
-                    selectedAttributes.length !== 3 || !selectedDevicePolicy
+                    selectedAttributes.length !== 6 ||
+                    !Object.values(attributeGroups).every((attributes) =>
+                      selectedAttributes.filter((item) => attributes.includes(item)).length === 2
+                    ) ||
+                    !selectedDevicePolicy
                   }
                   className="flex items-center justify-center gap-2 rounded-lg bg-[#154733] p-3 font-bold text-white disabled:opacity-40"
                 >
