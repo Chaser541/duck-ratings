@@ -1019,6 +1019,10 @@ export default function App() {
         alert("Your previous review could not be replaced. Please refresh and try again.");
         return;
       }
+      if (saveError.code === "42501") {
+        alert("Supabase is denying access to reviews. Apply the latest review-access migration, then try again.");
+        return;
+      }
       alert("Review could not be saved: " + saveError.message);
       return;
     }
