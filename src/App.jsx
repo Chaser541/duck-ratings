@@ -828,6 +828,11 @@ export default function App() {
       return;
     }
 
+    if (!isSupabaseConfigured || !supabase) {
+      alert("Reviews are unavailable because Supabase is not configured.");
+      return;
+    }
+
     const form = new FormData(event.currentTarget);
 
     const course = String(form.get("course") || "")
@@ -842,6 +847,26 @@ export default function App() {
 
     if (!/^[A-Z]{1,4} [0-9]{3}[A-Z]?$/.test(course)) {
       alert("Enter a valid course, such as BA 299 or BA 101Z.");
+      return;
+    }
+
+    const professorId = String(selected.id);
+    const { data: existingReviews, error: existingReviewError } = await supabase
+      .from("reviews")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("professor_id", professorId)
+      .eq("course_code", course)
+      .limit(1);
+
+    if (existingReviewError) {
+      console.error("Could not check for an existing review:", existingReviewError.message);
+      alert("Could not verify whether you already reviewed this course. Please try again.");
+      return;
+    }
+
+    if (existingReviews?.length) {
+      alert("You have already reviewed this professor for this course. Only one review per course and professor is allowed.");
       return;
     }
 
@@ -931,14 +956,9 @@ export default function App() {
       attributes: [...selectedAttributes],
     };
 
-    if (!isSupabaseConfigured || !supabase) {
-      alert("Reviews are unavailable because Supabase is not configured.");
-      return;
-    }
-
     const { error } = await supabase.from("reviews").insert({
       user_id: user.id,
-      professor_id: String(selected.id),
+      professor_id: professorId,
       course_code: review.course,
       grade: review.grade,
       quality: review.quality,
@@ -951,6 +971,10 @@ export default function App() {
 
     if (error) {
       console.error("Supabase error:", error);
+      if (error.code === "23505") {
+        alert("You have already reviewed this professor for this course. Only one review per course and professor is allowed.");
+        return;
+      }
       alert("Review could not be saved: " + error.message);
       return;
     }
