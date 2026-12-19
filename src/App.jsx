@@ -1432,7 +1432,7 @@ export default function App() {
             <div className="flex items-center gap-2 text-[#5F8E3E]">
               <GraduationCap size={20} />
               <span className="font-bold">
-                STUDENT DEMO
+                STUDENT DESIGNED
               </span>
             </div>
 
