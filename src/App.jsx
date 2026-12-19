@@ -885,17 +885,28 @@ export default function App() {
   const [open, setOpen] = useState(null);
 
   useEffect(() => {
-    if (!signInOpen) return;
+    if (!isSupabaseConfigured || !supabase) return;
 
-    function handleEscape(event) {
-      if (event.key === "Escape") {
-        setSignInOpen(false);
+    let active = true;
+
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) {
+        setUser(null);
+        return;
       }
-    }
+      setUser(data.session?.user ?? null);
+    });
 
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [signInOpen]);
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setUser(session?.user ?? null);
+    });
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -1346,6 +1357,19 @@ export default function App() {
     setSelectedAttributes([]);
     setSelectedDevicePolicy("");
   }
+
+  useEffect(() => {
+    if (!signInOpen) return;
+
+    function handleEscape(event) {
+      if (event.key === "Escape") {
+        setSignInOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [signInOpen]);
 
   return (
     <div className="min-h-screen bg-[#F6F7F3] text-slate-900">
