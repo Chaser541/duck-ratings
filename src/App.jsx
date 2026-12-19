@@ -1353,8 +1353,12 @@ export default function App() {
       <header className="bg-[#154733] text-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4">
           <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-lg bg-[#FEE123] font-black text-[#154733]">
-              O
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-[#FEE123] bg-[#F6F7F3]" role="img" aria-label="Duck Ratings logo">
+              <svg viewBox="0 0 40 40" className="h-8 w-8" fill="none" aria-hidden="true">
+                <rect x="7" y="7" width="26" height="26" rx="6" fill="#154733" />
+                <path d="M20 11l2.35 4.76 5.25.76-3.8 3.7.9 5.23L20 23l-4.7 2.45.9-5.23-3.8-3.7 5.25-.76L20 11z" fill="#FEE123" />
+                <path d="M12 29h16" stroke="#F6F7F3" strokeWidth="2" strokeLinecap="round" />
+              </svg>
             </div>
 
             <div>
@@ -1363,7 +1367,7 @@ export default function App() {
               </h1>
 
               <p className="text-xs text-[#FEE123]">
-                University of Oregon Demo
+                Independent Student Course &amp; Professor Reviews
               </p>
             </div>
           </div>
@@ -1984,7 +1988,7 @@ export default function App() {
       {/* FOOTER */}
 
       <footer className="mx-auto max-w-6xl border-t px-4 py-6 text-center text-xs text-slate-500">
-        Unofficial student prototype · Public faculty directory entries · Reviews are saved by authenticated users · Not affiliated with the University of Oregon
+        Duck Ratings is an independent student-created platform. It is not affiliated with, sponsored by, or endorsed by the University of Oregon.
       </footer>
     </div>
   );
