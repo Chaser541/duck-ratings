@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   GraduationCap,
+  Info,
   MessageSquare,
   Star,
 } from "lucide-react";
@@ -1378,6 +1379,7 @@ export default function App() {
               ["classes", "Browse Classes"],
               ["review", "Leave a Review"],
               ["recommendations", "Recommendations"],
+              ["information", "Information"],
             ].map(([key, label]) => (
               <button
                 key={key}
@@ -1990,6 +1992,79 @@ export default function App() {
       <footer className="mx-auto max-w-6xl border-t px-4 py-6 text-center text-xs text-slate-500">
         Duck Ratings is an independent student-created platform. It is not affiliated with, sponsored by, or endorsed by the University of Oregon.
       </footer>
+
+      {/* INFORMATION PAGE */}
+
+      {tab === "information" && (
+        <main className="mx-auto max-w-5xl px-4 py-10">
+          <div className="mb-8">
+            <div className="flex items-center gap-2 text-[#5F8E3E]">
+              <Info size={20} />
+              <b>INFORMATION &amp; CONCERNS</b>
+            </div>
+            <h1 className="mt-2 text-4xl font-black text-[#154733]">
+              About Duck Ratings
+            </h1>
+            <p className="mt-3 max-w-3xl text-slate-600">
+              This page explains the purpose of Duck Ratings and how we respond to concerns about student reviews, privacy, accessibility, trademarks, and university policies.
+            </p>
+          </div>
+
+          <div className="grid gap-4">
+            <section className="rounded-xl border bg-white p-6">
+              <h2 className="text-xl font-bold text-[#154733]">Independence and affiliation</h2>
+              <p className="mt-2 text-slate-600">
+                Duck Ratings is an independent student-created platform. It is not affiliated with, sponsored by, or endorsed by the University of Oregon. University names, course information, and faculty directory information are used for identification and descriptive purposes, not to imply official approval.
+              </p>
+            </section>
+
+            <section className="rounded-xl border bg-white p-6">
+              <h2 className="text-xl font-bold text-[#154733]">Review standards</h2>
+              <p className="mt-2 text-slate-600">
+                Reviews should describe the reviewer&apos;s own experience and evaluate course delivery, workload, accessibility, and teaching practices. We do not intend to publish threats, harassment, discriminatory statements, personal identifying information, confidential records, impersonation, or knowingly false information.
+              </p>
+              <p className="mt-2 text-slate-600">
+                Reviews reflect individual opinions and should not be presented as verified facts or as statements by the University.
+              </p>
+            </section>
+
+            <section className="rounded-xl border bg-white p-6">
+              <h2 className="text-xl font-bold text-[#154733]">University policies and trademarks</h2>
+              <p className="mt-2 text-slate-600">
+                Duck Ratings is designed to coexist with applicable University of Oregon policies and guidelines. We ask users not to use University logos, seals, names, or branding in a way that suggests an official relationship. The Duck Ratings logo is an original, separate mark.
+              </p>
+              <p className="mt-2 text-slate-600">
+                If a concern involves a specific University policy or guideline, it may be reviewed alongside the relevant official policy before any action is taken.
+              </p>
+            </section>
+
+            <section className="rounded-xl border bg-white p-6">
+              <h2 className="text-xl font-bold text-[#154733]">Privacy and responsible use</h2>
+              <p className="mt-2 text-slate-600">
+                Do not post private addresses, phone numbers, student records, passwords, confidential personnel information, or information belonging to third parties. Access to posting and private recommendations is protected through account authentication where enabled.
+              </p>
+            </section>
+
+            <section className="rounded-xl border bg-white p-6">
+              <h2 className="text-xl font-bold text-[#154733]">Corrections and concern requests</h2>
+              <p className="mt-2 text-slate-600">
+                If information is inaccurate, a review raises a serious concern, or an individual requests correction or removal, submit the details through the private Recommendations tab. Include the relevant course or professor name and a concise explanation; do not include unnecessary personal information.
+              </p>
+              <button
+                type="button"
+                onClick={() => setTab("recommendations")}
+                className="mt-4 rounded-lg bg-[#154733] px-4 py-3 font-bold text-white"
+              >
+                Submit a Concern
+              </button>
+            </section>
+
+            <section className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+              <b>Good-faith notice:</b> This page provides general website information and is not legal advice. We evaluate concerns in good faith and may update or remove content when needed to address safety, accuracy, privacy, or policy concerns.
+            </section>
+          </div>
+        </main>
+      )}
     </div>
   );
 }
